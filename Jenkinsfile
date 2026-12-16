@@ -23,7 +23,7 @@ pipeline {
   }
 
   parameters {
-    string(name: 'ECS_SERVICE_NAME', defaultValue: '', description: 'Nombre del servicio ECS Fargate permanente que se actualizará. Créalo después de validar la tarea manual.')
+    string(name: 'ECS_SERVICE_NAME', defaultValue: 'orderapplication-api-service', description: 'Servicio ECS Fargate que se actualizará en orderapplication-lab.')
   }
 
   stages {
@@ -50,7 +50,11 @@ pipeline {
           command -v docker
           command -v jq
           aws --version
-          docker buildx version
+          DOCKER_ARCH=$(docker info --format '{{.Architecture}}')
+          case "$DOCKER_ARCH" in
+            aarch64|arm64) ;;
+            *) echo "Docker daemon must be ARM64 (reported: $DOCKER_ARCH)" >&2; exit 1 ;;
+          esac
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           if [ "$ACCOUNT_ID" != "$AWS_ACCOUNT_ID" ]; then
             echo "AWS identity account mismatch: expected $AWS_ACCOUNT_ID, got $ACCOUNT_ID" >&2
@@ -81,12 +85,8 @@ pipeline {
           set -eu
           aws ecr get-login-password --region "$AWS_REGION" \
             | docker login --username AWS --password-stdin "$ECR_REGISTRY"
-          docker buildx build \
-            --platform linux/arm64 \
-            --pull \
-            --tag "$IMAGE_URI" \
-            --push \
-            .
+          docker build --pull --tag "$IMAGE_URI" .
+          docker push "$IMAGE_URI"
         '''
       }
     }

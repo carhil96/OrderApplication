@@ -1,21 +1,31 @@
 pipeline {
   agent { label 'orderapp-build' }
 
+  options {
+    timestamps()
+  }
+
+  environment {
+    SPRING_DATASOURCE_URL = 'jdbc:postgresql://postgres-ci:5432/appdb'
+    SPRING_DATASOURCE_USERNAME = 'app'
+    SPRING_DATASOURCE_PASSWORD = 'ci_test_password_only'
+  }
+
   stages {
-    stage('Build') {
+    stage('Build and test') {
       steps {
-        sh 'mvn -B -DskipTests package'
+        sh 'mvn -B clean verify'
+      }
+      post {
+        always {
+          junit testResults: 'target/surefire-reports/*.xml', allowEmptyResults: true
+        }
       }
     }
 
-    stage('Tests (excluding ClickHouse Testcontainers)') {
-      environment {
-        SPRING_DATASOURCE_URL = 'jdbc:postgresql://postgres-ci:5432/appdb'
-        SPRING_DATASOURCE_USERNAME = 'app'
-        SPRING_DATASOURCE_PASSWORD = 'ci_test_password_only'
-      }
+    stage('Build Docker image') {
       steps {
-        sh 'mvn -B "-Dtest=*,!ClickHouseWriterIntegrationTest" test'
+        sh 'docker build --pull --tag orderapplication:${GIT_COMMIT} .'
       }
     }
   }

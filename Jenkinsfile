@@ -50,11 +50,8 @@ pipeline {
           command -v docker
           command -v jq
           aws --version
-          DOCKER_ARCH=$(docker info --format '{{.Architecture}}')
-          case "$DOCKER_ARCH" in
-            aarch64|arm64) ;;
-            *) echo "Docker daemon must be ARM64 (reported: $DOCKER_ARCH)" >&2; exit 1 ;;
-          esac
+          docker buildx version
+          docker buildx inspect --bootstrap
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           if [ "$ACCOUNT_ID" != "$AWS_ACCOUNT_ID" ]; then
             echo "AWS identity account mismatch: expected $AWS_ACCOUNT_ID, got $ACCOUNT_ID" >&2
@@ -85,8 +82,13 @@ pipeline {
           set -eu
           aws ecr get-login-password --region "$AWS_REGION" \
             | docker login --username AWS --password-stdin "$ECR_REGISTRY"
-          docker build --pull --tag "$IMAGE_URI" .
-          docker push "$IMAGE_URI"
+          docker buildx build \
+            --platform linux/arm64 \
+            --pull \
+            --file Dockerfile.ci \
+            --tag "$IMAGE_URI" \
+            --push \
+            .
         '''
       }
     }

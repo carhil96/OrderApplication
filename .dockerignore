@@ -2,5 +2,6 @@
 .env.*
 .git
 .idea
-target
+target/*
+!target/java-microservice-example-0.1.0.jar
 *.iml

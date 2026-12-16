@@ -1,0 +1,7 @@
+# Jenkins compila y prueba el JAR antes de construir la imagen.
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY target/java-microservice-example-0.1.0.jar app.jar
+
+# Inicia la aplicación; JAVA_OPTS es opcional y se expande mediante el shell.
+CMD ["/bin/sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

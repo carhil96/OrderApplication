@@ -45,7 +45,12 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.GET, "/api/orders/**").hasAuthority("ORDER_READ")
             .requestMatchers(HttpMethod.POST, "/api/orders/average-amount").hasAuthority("ORDER_READ")
             .requestMatchers(HttpMethod.POST, "/api/orders/**").hasAuthority("ORDER_WRITE")
-            .requestMatchers("/api/orders/**", "/graphql").authenticated()
+            .requestMatchers(HttpMethod.DELETE, "/api/orders/**").hasAuthority("ORDER_WRITE")
+            .requestMatchers(HttpMethod.GET, "/api/products/**").hasAuthority("ORDER_READ")
+            .requestMatchers(HttpMethod.POST, "/api/products/**").hasAuthority("ORDER_WRITE")
+            .requestMatchers(HttpMethod.PUT, "/api/products/**").hasAuthority("ORDER_WRITE")
+            .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasAuthority("ORDER_WRITE")
+            .requestMatchers("/api/orders/**", "/api/products/**", "/graphql").authenticated()
             .anyRequest().denyAll())
         .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt ->
             jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))

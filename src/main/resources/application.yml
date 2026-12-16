@@ -1,27 +1,30 @@
 spring:
+  config:
+    import: optional:file:./.env[.properties]
   application:
     name: java-microservice-example
   boot:
     admin:
       client:
-        enabled: ${SPRING_BOOT_ADMIN_CLIENT_ENABLED:false}
-        url: ${SPRING_BOOT_ADMIN_CLIENT_URL:http://localhost:8085}
+        enabled: ${SPRING_BOOT_ADMIN_CLIENT_ENABLED}
+        url: ${SPRING_BOOT_ADMIN_CLIENT_URL}
         instance:
           service-host-type: IP
+          service-base-url: ${SPRING_BOOT_ADMIN_CLIENT_INSTANCE_SERVICE_BASE_URL}
           name: ${spring.application.name}
   security:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${OAUTH2_ISSUER_URI:http://localhost:8180/realms/orders}
-          jwk-set-uri: ${OAUTH2_JWK_SET_URI:http://localhost:8180/realms/orders/protocol/openid-connect/certs}
+          issuer-uri: ${OAUTH2_ISSUER_URI}
+          jwk-set-uri: ${OAUTH2_JWK_SET_URI}
   graphql:
     graphiql:
       enabled: false
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/appdb}
-    username: ${SPRING_DATASOURCE_USERNAME:app}
-    password: ${SPRING_DATASOURCE_PASSWORD:password}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       connection-timeout: 30000
@@ -42,13 +45,14 @@ spring:
 
   flyway:
     enabled: true
+    default-schema: public
     locations: classpath:db/migration
     baseline-on-migrate: true
     validate-on-migrate: true
     out-of-order: false
 
   kafka:
-    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS}
     consumer:
       group-id: orders-group
       auto-offset-reset: earliest
@@ -75,7 +79,7 @@ server:
     connection-timeout: 20000
 
 kafka:
-  bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+  bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS}
   topic: ${KAFKA_TOPIC:orders-topic}
   outbox:
     order-topic: ${KAFKA_ORDER_OUTBOX_TOPIC:outbox.event.order}
@@ -87,7 +91,13 @@ graphql:
     enabled: true
     path: /playground
 
+clickhouse:
+  jdbc-url: ${SPRING_CLICKHOUSE_URL}
+
 logging:
+  logstash:
+    host: ${SPRING_LOGSTASH_HOST}
+    port: ${SPRING_LOGSTASH_PORT}
   level:
     root: INFO
     com.example.app: DEBUG

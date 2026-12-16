@@ -22,7 +22,7 @@ El diseño detallado y la implementación quedaron completados y documentados el
   JDBC; definir la ventana de deduplicación; confirmar campos del evento,
   confirmación de offsets, reintentos y tratamiento de fallos permanentes.
 - Componentes previstos: `OrderEvent`, `OrderService`, `KafkaConsumer`,
-  `KafkaConfig`, `application.yml`, `docker-compose.yml` y documentación.
+  `KafkaConfig`, `application.yml`, `compose.yaml` y documentación.
 - Criterios de aceptación: diseño que cubra escritura, fallo, reentrega y
   publicación no atómica con PostgreSQL; límites de deduplicación registrados.
 - Pruebas previstas: integración de inserción repetida y token en ClickHouse
@@ -30,7 +30,7 @@ El diseño detallado y la implementación quedaron completados y documentados el
 - Riesgos: ventana finita; diferencias del controlador JDBC; eventos inválidos.
 - Condición de cierre: diseño aprobado por el usuario.
 - Resultado y evidencia: inspección de `src/main/resources/clickhouse/init.sql`,
-  `docker-compose.yml`, entidades/eventos, consumidor y configuración Kafka.
+  `compose.yaml`, entidades/eventos, consumidor y configuración Kafka.
   ClickHouse 23.8 soporta tokens personalizados (disponibles desde 22.2), pero
   la tabla actual es `MergeTree` no replicada y necesita una ventana de
   deduplicación positiva. El evento carece de `status` y `created_at`; el

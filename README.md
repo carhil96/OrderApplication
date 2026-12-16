@@ -1,15 +1,23 @@
 # Order Application
 
-Microservicio de pedidos basado en Java 21 y Spring Boot 4.1.1. Expone una API
-REST y GraphQL, persiste en PostgreSQL, publica eventos en Kafka y envía pedidos
-a ClickHouse para analítica. Logstash, Elasticsearch y Kibana reciben y exploran
-los logs.
+Aplicación Spring Boot 4.1.1 empaquetada como un único JAR. Es un monolito
+modular con los contextos `orders` (Java) y `products` (Kotlin), organizados con
+puertos y adaptadores. Expone REST y GraphQL, persiste en PostgreSQL, publica
+eventos por Outbox/Kafka y proyecta pedidos en ClickHouse. Logstash,
+Elasticsearch y Kibana reciben y exploran los logs.
 
 ## Requisitos
 
 - Docker con el complemento `docker compose`.
 - Maven 3.9+ y Java 21 para compilar fuera de Docker.
 - Para el recorrido OAuth2: `curl`, `jq`, OpenSSL y un navegador.
+
+La configuración local se guarda en `.env`, que está ignorado por Git. En la
+primera instalación, copia `.env.example` a `.env` y ajusta sus valores locales;
+no sobrescribas un `.env` existente. IntelliJ debe ejecutar la aplicación con
+el directorio de trabajo en la raíz del proyecto para que Spring Boot cargue ese
+archivo. Compose usa `.env` para interpolar las variables referenciadas en
+`compose.yaml`.
 
 ## Arranque local
 
@@ -24,13 +32,21 @@ Compose levanta PostgreSQL 17.11, Kafka, Kafbat UI, ClickHouse, ELK y Keycloak
 26.7.5. Keycloak importa el realm local `orders` al primer arranque. La base de
 datos de pedidos usa el volumen persistente `postgres_data`.
 
-Después ejecuta las APIs desde IntelliJ:
+Después ejecuta OrderApplication desde IntelliJ o Maven. Flyway aplica las
+migraciones PostgreSQL V1–V5 al arrancar; Hibernate valida el esquema. La
+aplicación escucha en `8082`, usa Keycloak en `localhost:8180` y Kafka en
+`localhost:29092` por defecto. El Gateway permanece en su proyecto separado y
+escucha en `8080`.
 
-1. Ejecuta OrderApplication. Su único archivo de configuración es
-   `src/main/resources/application.yml`; escucha en `8082` y usa Keycloak en
-   `localhost:8180` y Kafka en `localhost:29092` por defecto.
-2. Ejecuta ApiGateway desde su proyecto. Escucha en `8080` y enruta REST y
-   GraphQL a OrderApplication en `localhost:8082`.
+```sh
+mvn spring-boot:run
+```
+
+Para actualizar una base local existente, respalda PostgreSQL y ClickHouse
+antes de iniciar la nueva versión. Flyway aplica V5 automáticamente. La
+preparación de ClickHouse es independiente de Flyway; sigue el procedimiento
+de la sección [Outbox, Debezium y ClickHouse](#sincronización-outbox-debezium-y-clickhouse)
+antes de que la aplicación consuma eventos con el nuevo formato.
 
 Para parar los contenedores de infraestructura conservando los datos:
 
@@ -47,6 +63,9 @@ No uses `docker compose down -v` si quieres conservar el volumen de PostgreSQL.
 | REST pedidos por Gateway | `http://localhost:8080/api/orders` |
 | GraphQL por Gateway | `http://localhost:8080/api-gateway/graphql` |
 | OrderApplication directo (desarrollo/diagnóstico) | `http://localhost:8082` |
+| REST pedidos directo | `http://localhost:8082/api/orders` |
+| REST productos directo | `http://localhost:8082/api/products` |
+| GraphQL directo | `http://localhost:8082/graphql` |
 | Health de OrderApplication | `http://localhost:8082/actuator/health` |
 | Health del Gateway | `http://localhost:8080/actuator/health` |
 | Keycloak | `http://localhost:8180` |
@@ -64,20 +83,22 @@ El wallboard Spring Boot Admin vive en el proyecto independiente
 OrderApplication publica `health`, `info` y `metrics` para el wallboard; en AWS
 limita `/actuator/**` al tráfico interno autorizado mediante security groups.
 
-OrderApplication ofrece `GET /api/orders`, `POST /api/orders` y una API GraphQL
-para Customer y Order. GraphQL permite consultar clientes y pedidos, recorrer
-`Customer.orders`, crear/renombrar/borrar clientes (si no tienen pedidos), crear
-pedidos y cambiar su estado de `CREATED` a `DELIVERED`. REST y GraphQL requieren
-un access token JWT de Keycloak. Los clientes deben entrar por el Gateway en
-`8080`; OrderApplication también valida JWT si se accede directamente a `8082`.
-El health de ambos servicios permanece público; GraphiQL está deshabilitado.
+Orders ofrece lectura y creación de pedidos con líneas, eliminación de pedidos,
+gestión de Customer y transición de estado `CREATED` → `DELIVERED`. Products
+ofrece CRUD completo mediante REST (`/api/products`) y GraphQL. Los pedidos
+nuevos requieren una o más líneas; cada línea incluye `productId` y `quantity`,
+y guarda el nombre y el precio vigentes al crearla. Precios e importes usan
+cuatro decimales. Los pedidos históricos permanecen sin líneas. Un producto
+referenciado por una línea no se puede eliminar. REST y GraphQL requieren JWT
+de Keycloak, tanto por el Gateway como al acceder directamente a OrderApplication.
+El health permanece público.
 
 ### Permisos de demostración
 
 | Usuario | Contraseña local | Permiso | Acceso esperado |
 | --- | --- | --- | --- |
-| `reader` | `reader-dev-only` | `ORDER_READ` | Consultas REST y GraphQL; no puede ejecutar mutaciones |
-| `writer` | `writer-dev-only` | `ORDER_WRITE` | Mutaciones GraphQL y escrituras REST permitidas |
+| `reader` | `reader-dev-only` | `ORDER_READ` | Consultas de pedidos/productos REST y GraphQL; no puede escribir |
+| `writer` | `writer-dev-only` | `ORDER_WRITE` | Crear, modificar y borrar pedidos/productos según las reglas |
 
 Estas identidades solo sirven para desarrollo local. El cliente público
 `orders-cli` usa Authorization Code con PKCE S256; no habilita el flujo de
@@ -146,7 +167,7 @@ curl -i -H "Authorization: Bearer $ACCESS_TOKEN" http://localhost:8080/api/order
 curl -i -X POST http://localhost:8080/api/orders \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"customer":"reader-denied","amount":12.50}'
+  -d '{"customer":"reader-denied","lines":[{"productId":1,"quantity":1}]}'
 ```
 
 La consulta GraphQL se autoriza con `ORDER_READ`:
@@ -155,7 +176,7 @@ La consulta GraphQL se autoriza con `ORDER_READ`:
 curl -fsS http://localhost:8080/api-gateway/graphql \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"query":"{ orders { customer amount status } }"}'
+  -d '{"query":"{ orders { customer amount status lines { productId quantity productName unitPrice } } }"}'
 ```
 
 Para consultar clientes junto con sus pedidos, usa una sola operación GraphQL.
@@ -272,13 +293,13 @@ Variables:
 ```
 
 Para crear un pedido, el argumento `customer` debe coincidir con el nombre de
-un Customer existente. Los pedidos son registros de seguimiento y no tienen
-mutación de borrado:
+un Customer existente. Cada línea recibe el ID y la cantidad; el resolver toma
+el nombre y precio actuales del catálogo:
 
 ```graphql
-mutation CreateOrder($customer: String!, $amount: Float!) {
-  createOrder(customer: $customer, amount: $amount) {
-    id customer amount status createdAt statusOrder
+mutation CreateOrder($customer: String!, $lines: [OrderLineInput!]!) {
+  createOrder(customer: $customer, lines: $lines) {
+    id customer amount status lines { productId quantity productName unitPrice }
   }
 }
 ```
@@ -286,8 +307,38 @@ mutation CreateOrder($customer: String!, $amount: Float!) {
 Variables:
 
 ```json
-{ "customer": "Ada Lovelace", "amount": 24.75 }
+{
+  "customer": "Ada Lovelace",
+  "lines": [{ "productId": "1", "quantity": 2 }]
+}
 ```
+
+La mutación `deleteOrder(id: ID!)` elimina el pedido y publica el tombstone
+para retirarlo también de ClickHouse. Los productos que tengan líneas asociadas
+no se pueden eliminar.
+
+Para crear un producto por GraphQL, `ORDER_WRITE` puede usar:
+
+```graphql
+mutation CreateProduct($input: ProductInput!) {
+  createProduct(input: $input) { id code name description price }
+}
+```
+
+```json
+{
+  "input": {
+    "code": "SKU-001",
+    "name": "Cuaderno",
+    "description": "Cuaderno de tapa dura",
+    "price": 4.2500
+  }
+}
+```
+
+El código debe ser único; nombre y descripción no pueden estar vacíos; el
+precio y la cantidad deben ser mayores que cero. Los mismos casos de uso están
+disponibles por REST: `GET/POST /api/products`, `GET/PUT/DELETE /api/products/{id}`.
 
 El estado solo admite la transición `CREATED → DELIVERED`. La mutación asigna
 la fecha del cambio a `statusOrder`:
@@ -317,7 +368,7 @@ curl -fsS http://localhost:8080/api-gateway/graphql \
 curl -fsS http://localhost:8080/api-gateway/graphql \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"query":"mutation { createOrder(customer: \"writer-smoke\", amount: 12.50) { customer amount status } }"}'
+  -d '{"query":"mutation { createOrder(customer: \"writer-smoke\", lines: [{productId: \"1\", quantity: 1}]) { customer amount status lines { productName unitPrice } } }"}'
 ```
 
 Sin token, REST y `/api-gateway/graphql` responden `401`. Un token válido sin el permiso
@@ -327,18 +378,43 @@ respuesta. `/actuator/health` responde sin token.
 ## Compilación y pruebas
 
 ```sh
-mvn -B test
+mvn -B clean verify
 ```
 
-La compilación requiere Java 21 y Maven 3.9+. Las APIs se ejecutan desde
-IntelliJ; Docker Compose solo levanta la infraestructura local.
+La compilación requiere Java 21 y Maven 3.9+. Maven compila Kotlin 2.2.0 y Java
+21 en el mismo proyecto y genera un único JAR ejecutable. Las pruebas usan
+PostgreSQL y ClickHouse desechables mediante Testcontainers, además de pruebas
+unitarias para ambos contextos.
+
+## Organización modular
+
+```text
+com.example.app.orders/       Java: dominio, casos de uso, puertos y adaptadores
+com.example.app.products/     Kotlin: dominio, casos de uso, puertos y adaptadores
+com.example.app.security/     seguridad transversal
+```
+
+Orders puede consumir Productos solo mediante el puerto público
+`products.application.port.in.ProductCatalog` y sus snapshots. No debe importar
+entidades, repositorios ni adaptadores de Products. Products no depende de
+Orders. Las tablas de negocio están en `orders` y `products`; la FK de las
+líneas a productos impone la regla de no borrar productos referenciados. Las
+migraciones PostgreSQL viven en `src/main/resources/db/migration` y se ejecutan
+con Flyway al arrancar. Las migraciones específicas de ClickHouse viven en
+`src/main/resources/clickhouse/migrations` y se aplican manualmente.
+
+Comprueba el límite entre contextos con:
+
+```sh
+sh scripts/check-module-boundaries.sh
+```
 
 ## Recorrido de pedidos y servicios auxiliares
 
 ### Sincronización Outbox, Debezium y ClickHouse
 
 PostgreSQL es la fuente autoritativa. OrderApplication escribe cada cambio de
-Customer u Order y su evento en `outbox` dentro de la misma transacción. Debezium
+Customer u Order y su evento en `public.outbox` dentro de la misma transacción. Debezium
 lee esa tabla desde el WAL de PostgreSQL mediante logical replication y Kafka
 Connect publica los eventos en `outbox.event.customer` y `outbox.event.order`.
 OrderApplication consume esos topics y escribe versiones en ClickHouse;
@@ -354,14 +430,16 @@ registrar el conector:
    docker compose up -d postgres zookeeper kafka kafka-connect clickhouse
    ```
 
-2. Inicia OrderApplication desde IntelliJ. Flyway aplica V2 al arrancar; esta
-   migración crea Customers y Outbox, relaciona los pedidos existentes, conserva
-   `statusOrder` y genera eventos iniciales para poblar ClickHouse.
+2. Para una instalación existente, detén OrderApplication y respalda PostgreSQL
+   y ClickHouse. No inicies todavía la versión nueva: Flyway aplicará al
+   arrancar las migraciones PostgreSQL que falten (hasta V5). V5 crea
+   `orders.order_lines`, enlaza productos con FK y amplía importes a
+   `NUMERIC(19,4)`; las órdenes anteriores permanecen sin líneas.
 
 3. Si usas un PostgreSQL existente, asegúrate de que el rol `debezium` tenga
    `LOGIN REPLICATION`, contraseña `debezium-local-only` y permisos de lectura
-   sobre `outbox`. Después de que V2 haya corrido, puedes aplicar los permisos
-   con:
+   sobre `public.outbox`. Después de que Flyway haya creado Outbox, puedes
+   aplicar los permisos con:
 
    ```sh
    docker compose exec -T postgres psql -U app -d appdb < config/postgres/grant-debezium-existing-volume.sql
@@ -370,14 +448,22 @@ registrar el conector:
    En una base nueva, el script `config/postgres/01-debezium-user.sh` crea el
    rol durante la inicialización del volumen PostgreSQL.
 
-4. Si ClickHouse ya tiene una tabla física `orders`, prepara las tablas
-   versionadas y las vistas antes de registrar el conector:
+4. Antes de iniciar la versión nueva de OrderApplication o permitir que el
+   consumidor reciba eventos, prepara ClickHouse. En un volumen antiguo aplica
+   V2 (si `order_versions` todavía no existe) y luego V3 para la precisión de
+   cuatro decimales y los tombstones. V3 debe ejecutarse después de V2:
 
    ```sh
    docker compose exec -T clickhouse clickhouse-client --multiquery < src/main/resources/clickhouse/migrations/V2__prepare_versioned_projection.sql
+   docker compose exec -T clickhouse clickhouse-client --multiquery < src/main/resources/clickhouse/migrations/V3__order_tombstones_and_precision.sql
    ```
 
-5. Registra el conector una vez y comprueba que esté `RUNNING`:
+   En una instalación nueva, `init.sql` ya crea el esquema vigente y no requiere
+   V2/V3. Conserva el respaldo hasta verificar las vistas y los conteos.
+
+5. Inicia la versión nueva de OrderApplication. Flyway aplicará V5 si falta y
+   Hibernate validará las entidades. Registra el conector una vez y comprueba
+   que esté `RUNNING`:
 
    ```sh
    sh scripts/register-outbox-connector.sh
@@ -395,7 +481,7 @@ registrar el conector:
 
    ```sh
    docker compose exec -T postgres psql -U app -d appdb -c \
-     "SELECT (SELECT count(*) FROM customers) AS customers, (SELECT count(*) FROM orders) AS orders;"
+     "SELECT (SELECT count(*) FROM orders.customers) AS customers, (SELECT count(*) FROM orders.orders) AS orders;"
    docker compose exec -T clickhouse clickhouse-client --query \
      "SELECT (SELECT count() FROM default.customers_current) AS customers, (SELECT count() FROM default.orders_current) AS orders"
    ```
@@ -422,14 +508,22 @@ registrar el conector:
      "SELECT count() FROM default.orders"
    ```
 
-Con la infraestructura y ambas APIs levantadas, y un token de `writer` en
-`$ACCESS_TOKEN`, crea un pedido a través del Gateway:
+Con la infraestructura y ambas APIs levantadas, crea un producto con `writer`
+si el catálogo está vacío y guarda el ID que devuelve. Luego crea un pedido a
+través del Gateway, sustituyendo `1` por ese ID:
+
+```sh
+curl -fsS -X POST http://localhost:8082/api/products \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"code":"SMOKE-001","name":"Producto de prueba","description":"Prueba local","price":12.3456}'
+```
 
 ```sh
 curl -fsS -X POST http://localhost:8080/api/orders \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"customer":"smoke-local","amount":12.50}'
+  -d '{"customer":"smoke-local","lines":[{"productId":1,"quantity":2}]}'
 ```
 
 Comprueba la salud con `curl -fsS http://localhost:8080/actuator/health`. El

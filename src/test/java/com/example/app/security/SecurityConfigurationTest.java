@@ -1,10 +1,16 @@
 package com.example.app.security;
 
-import com.example.app.repository.OrderRepository;
-import com.example.app.domain.Customer;
-import com.example.app.domain.Order;
-import com.example.app.service.CustomerService;
-import com.example.app.service.OrderService;
+import com.example.app.support.PostgresIntegrationSupport;
+import com.example.app.orders.domain.Customer;
+import com.example.app.orders.domain.Order;
+import com.example.app.orders.application.port.in.CreateOrderCommand;
+import com.example.app.orders.application.port.in.OrderLineCommand;
+import com.example.app.orders.application.port.in.CustomerUseCases;
+import com.example.app.orders.application.port.in.OrderUseCases;
+import com.example.app.products.application.port.in.ProductCommand;
+import com.example.app.products.application.port.in.ProductUseCases;
+import com.example.app.products.domain.Product;
+import com.example.app.products.domain.ProductException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,7 +19,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
@@ -23,9 +28,11 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -34,19 +41,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://issuer.example.test/jwks"
 })
 @AutoConfigureMockMvc
-class SecurityConfigurationTest {
+class SecurityConfigurationTest extends PostgresIntegrationSupport {
 
   @Autowired
   private MockMvc mockMvc;
 
   @MockitoBean
-  private OrderService orderService;
+  private OrderUseCases orders;
 
   @MockitoBean
-  private CustomerService customerService;
+  private CustomerUseCases customers;
 
   @MockitoBean
-  private OrderRepository orderRepository;
+  private ProductUseCases products;
 
   @MockitoBean
   private JwtDecoder jwtDecoder;
@@ -55,6 +62,49 @@ class SecurityConfigurationTest {
   @Test
   void rejectsOrderRequestsWithoutToken() throws Exception {
     mockMvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void enforcesProductReadAndWriteRolesAcrossRestAndGraphQl() throws Exception {
+    stubToken("read-token", "ORDER_READ");
+    stubToken("write-token", "ORDER_WRITE");
+    Product product = new Product(7L, "P-7", "Widget", "Useful widget", new BigDecimal("8.25"));
+    when(products.findAll()).thenReturn(List.of(product));
+    when(products.create(any(ProductCommand.class))).thenReturn(product);
+
+    mockMvc.perform(get("/api/products").header("Authorization", "Bearer read-token"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].code").value("P-7"));
+    mockMvc.perform(post("/api/products").header("Authorization", "Bearer read-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"code\":\"P-7\",\"name\":\"Widget\",\"description\":\"Useful widget\",\"price\":8.25}"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/products").header("Authorization", "Bearer write-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"code\":\"P-7\",\"name\":\"Widget\",\"description\":\"Useful widget\",\"price\":8.25}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(7));
+    mockMvc.perform(post("/graphql").header("Authorization", "Bearer read-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"query\":\"{ products { id code } }\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.products[0].code").value("P-7"));
+    mockMvc.perform(post("/graphql").header("Authorization", "Bearer read-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"query\":\"mutation { createProduct(input: {code: \\\"P-7\\\", name: \\\"Widget\\\", description: \\\"Useful widget\\\", price: 8.25}) { id } }\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.errors").exists());
+  }
+
+  @Test
+  void mapsProductGraphQlValidationErrorsToBadRequest() throws Exception {
+    stubToken("write-token", "ORDER_WRITE");
+    when(products.create(any(ProductCommand.class))).thenThrow(
+        new ProductException(ProductException.Code.INVALID_INPUT, "Product name must not be blank"));
+
+    mockMvc.perform(post("/graphql").header("Authorization", "Bearer write-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"query\":\"mutation { createProduct(input: {code: \\\"P-7\\\", name: \\\"\\\", description: \\\"Text\\\", price: 8.25}) { id } }\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors[0].extensions.httpStatus").value(400))
+        .andExpect(jsonPath("$.errors[0].message").value("Product name must not be blank"));
   }
 
   /** Confirma que un token inválido se rechaza. */
@@ -69,7 +119,7 @@ class SecurityConfigurationTest {
   /** Confirma que un usuario con ORDER_READ puede consultar pedidos. */
   @Test
   void acceptsValidTokenForOrderEndpoint() throws Exception {
-    when(orderRepository.findAll()).thenReturn(List.of());
+    when(orders.findAll()).thenReturn(List.of());
     stubToken("read-token", "ORDER_READ");
 
     mockMvc.perform(get("/api/orders").header("Authorization", "Bearer read-token"))
@@ -93,7 +143,7 @@ class SecurityConfigurationTest {
     mockMvc.perform(post("/api/orders")
             .header("Authorization", "Bearer read-token")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"customer\":\"Ada\",\"amount\":10.50}"))
+            .content("{\"customer\":\"Ada\",\"lines\":[{\"productId\":7,\"quantity\":2}]}"))
         .andExpect(status().isForbidden());
   }
 
@@ -101,20 +151,43 @@ class SecurityConfigurationTest {
   @Test
   void allowsOrderCreationForWriteRole() throws Exception {
     stubToken("write-token", "ORDER_WRITE");
-    when(orderService.createOrder(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    when(orders.createOrder(any(CreateOrderCommand.class))).thenReturn(new Order(51, new Customer(21L, "Ada", 0L),
+        new BigDecimal("10.50"), "CREATED", Instant.parse("2026-10-20T10:00:00Z"),
+        Instant.parse("2026-10-20T10:00:00Z"), 0L));
 
     mockMvc.perform(post("/api/orders")
             .header("Authorization", "Bearer write-token")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"customer\":\"Ada\",\"amount\":10.50}"))
+            .content("{\"customer\":\"Ada\",\"lines\":[{\"productId\":7,\"quantity\":2}]}"))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void allowsOrderDeletionForWriteRoleAndRejectsReadOnlyRole() throws Exception {
+    stubToken("read-token", "ORDER_READ");
+    stubToken("write-token", "ORDER_WRITE");
+
+    mockMvc.perform(delete("/api/orders/51").header("Authorization", "Bearer read-token"))
+        .andExpect(status().isForbidden());
+    mockMvc.perform(delete("/api/orders/51").header("Authorization", "Bearer write-token"))
+        .andExpect(status().isNoContent());
+    mockMvc.perform(post("/graphql").header("Authorization", "Bearer read-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"query\":\"mutation { deleteOrder(id: 51) }\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.errors").exists());
+    mockMvc.perform(post("/graphql").header("Authorization", "Bearer write-token")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"query\":\"mutation { deleteOrder(id: 51) }\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.deleteOrder").value(true));
+    org.mockito.Mockito.verify(orders, times(2)).delete(51);
   }
 
   /** Confirma que ORDER_READ puede solicitar el promedio mediante POST. */
   @Test
   void allowsAverageRequestForReadRole() throws Exception {
     stubToken("read-token", "ORDER_READ");
-    when(orderService.averageAmountCreatedBetween(
+    when(orders.averageAmountCreatedBetween(
         Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-11-01T00:00:00Z")))
         .thenReturn(new BigDecimal("17.25"));
 
@@ -154,7 +227,7 @@ class SecurityConfigurationTest {
   @Test
   void allowsGraphQlOrderQueryForReadRole() throws Exception {
     stubToken("read-token", "ORDER_READ");
-    when(orderRepository.findAll()).thenReturn(List.of());
+    when(orders.findAll()).thenReturn(List.of());
 
     mockMvc.perform(post("/graphql")
             .header("Authorization", "Bearer read-token")
@@ -172,7 +245,7 @@ class SecurityConfigurationTest {
     mockMvc.perform(post("/graphql")
             .header("Authorization", "Bearer read-token")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"query\":\"mutation { createOrder(customer: \\\"Ada\\\", amount: 10.50) { customer } }\"}"))
+            .content("{\"query\":\"mutation { createOrder(customer: \\\"Ada\\\", lines: [{productId: 7, quantity: 2}]) { customer } }\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").exists());
   }
@@ -181,12 +254,14 @@ class SecurityConfigurationTest {
   @Test
   void allowsGraphQlOrderCreationForWriteRole() throws Exception {
     stubToken("write-token", "ORDER_WRITE");
-    when(orderService.createOrder(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    when(orders.createOrder(any(CreateOrderCommand.class))).thenReturn(new Order(51, new Customer(21L, "Ada", 0L),
+        new BigDecimal("10.50"), "CREATED", Instant.parse("2026-10-20T10:00:00Z"),
+        Instant.parse("2026-10-20T10:00:00Z"), 0L));
 
     mockMvc.perform(post("/graphql")
             .header("Authorization", "Bearer write-token")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"query\":\"mutation { createOrder(customer: \\\"Ada\\\", amount: 10.50) { customer } }\"}"))
+            .content("{\"query\":\"mutation { createOrder(customer: \\\"Ada\\\", lines: [{productId: 7, quantity: 2}]) { customer } }\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist());
   }
@@ -195,14 +270,11 @@ class SecurityConfigurationTest {
   @Test
   void allowsGraphQlCustomerQueryForReadRole() throws Exception {
     stubToken("read-token", "ORDER_READ");
-    Customer customer = new Customer("Ada");
-    ReflectionTestUtils.setField(customer, "id", 21L);
-    Order order = new Order();
-    order.setCustomerRecord(customer);
-    order.setId(51);
-    order.setAmount(new BigDecimal("10.50"));
-    when(customerService.findAll()).thenReturn(List.of(customer));
-    when(orderService.findOrdersByCustomerIds(Set.of(21L))).thenReturn(Map.of(21L, List.of(order)));
+    Customer customer = new Customer(21L, "Ada", 0L);
+    Order order = new Order(51, customer, new BigDecimal("10.50"), "CREATED",
+        Instant.parse("2026-10-20T10:00:00Z"), Instant.parse("2026-10-20T10:00:00Z"), 0L);
+    when(customers.findAll()).thenReturn(List.of(customer));
+    when(orders.findOrdersByCustomerIds(Set.of(21L))).thenReturn(Map.of(21L, List.of(order)));
 
     mockMvc.perform(post("/graphql")
             .header("Authorization", "Bearer read-token")
@@ -230,7 +302,7 @@ class SecurityConfigurationTest {
   @Test
   void allowsGraphQlCustomerCreationForWriteRole() throws Exception {
     stubToken("write-token", "ORDER_WRITE");
-    when(customerService.create("Ada")).thenReturn(new com.example.app.domain.Customer("Ada"));
+    when(customers.create("Ada")).thenReturn(new Customer(21L, "Ada", 0L));
 
     mockMvc.perform(post("/graphql")
             .header("Authorization", "Bearer write-token")
@@ -245,7 +317,7 @@ class SecurityConfigurationTest {
   void rejectsOrderCreationWithoutToken() throws Exception {
     mockMvc.perform(post("/api/orders")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"customer\":\"Ada\",\"amount\":10.50}"))
+            .content("{\"customer\":\"Ada\",\"lines\":[{\"productId\":7,\"quantity\":2}]}"))
         .andExpect(status().isUnauthorized());
   }
 

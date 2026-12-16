@@ -70,7 +70,7 @@ las fases de ejecución 2 a 5 están en revisión retrospectiva.
 - Objetivo: sustituir los adaptadores antiguos restantes antes del salto final.
 - Alcance: ClickHouse JDBC moderno, soporte PostgreSQL para Flyway y encoder
   Logstash compatible con Java 21.
-- Componentes previstos: `pom.xml`, Dockerfile, `docker-compose.yml`,
+- Componentes previstos: `pom.xml`, Dockerfile, `compose.yaml`,
   `logback-spring.xml`, `ClickHouseWriter` y `ClickHouse` URL de conexión.
 - Criterios de aceptación: escritura ClickHouse y logging estructurado conservan
   su comportamiento.
@@ -165,7 +165,7 @@ las fases de ejecución 2 a 5 están en revisión retrospectiva.
   ClickHouse devolvió el mismo pedido. El README quedó actualizado con
   plataforma, endpoints, arranque, parada segura y recorrido reproducible. Se
   actualizó la iniciativa 001 con el stack moderno y su estado `pausado`, sin
-  añadir Keycloak ni activar reglas de seguridad. `docker-compose.yml` ya no
+  añadir Keycloak ni activar reglas de seguridad. `compose.yaml` ya no
   contiene la propiedad `version` obsoleta. `mvn -B
   -Dmaven.repo.local=/private/tmp/orderapplication-m2 test` pasó (2 pruebas,
   cero fallos/errores). Maven emitió avisos 401 al consultar metadatos de dos

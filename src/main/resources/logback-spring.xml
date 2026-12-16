@@ -1,4 +1,7 @@
 <configuration>
+  <springProperty scope="context" name="logstashHost" source="logging.logstash.host" defaultValue="localhost" />
+  <springProperty scope="context" name="logstashPort" source="logging.logstash.port" defaultValue="5002" />
+
   <!-- Appender para consola (fallback) -->
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
@@ -8,7 +11,7 @@
 
   <!-- Appender para Logstash con configuración no-bloqueante -->
   <appender name="LOGSTASH" class="net.logstash.logback.appender.LogstashTcpSocketAppender">
-    <destination>${SPRING_LOGSTASH_HOST:-logstash}:${SPRING_LOGSTASH_PORT:-5002}</destination>
+    <destination>${logstashHost}:${logstashPort}</destination>
 
     <!-- Configuración para evitar bloqueo -->
     <reconnectionDelay>5000</reconnectionDelay>

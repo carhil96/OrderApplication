@@ -6,7 +6,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
-import com.example.app.service.OrderService;
+import com.example.app.orders.adapters.out.persistence.JpaOrderRepository;
+import com.example.app.support.PostgresIntegrationSupport;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -20,16 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
     "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://issuer.example.test/jwks"
 })
 @Transactional
-class OrderRepositoryAverageIntegrationTest {
+class OrderRepositoryAverageIntegrationTest extends PostgresIntegrationSupport {
 
   @Autowired
   private JdbcTemplate jdbcTemplate;
 
   @Autowired
-  private OrderRepository orderRepository;
-
-  @MockitoBean
-  private OrderService orderService;
+  private JpaOrderRepository orderRepository;
 
   /** Comprueba el promedio SQL y los límites inclusivo/exclusivo del intervalo. */
   @Test
@@ -55,12 +53,12 @@ class OrderRepositoryAverageIntegrationTest {
   }
 
   private void insertOrder(String amount, Instant createdAt) {
-    jdbcTemplate.update("INSERT INTO customers(name) VALUES (?) ON CONFLICT(name) DO NOTHING",
+    jdbcTemplate.update("INSERT INTO orders.customers(name) VALUES (?) ON CONFLICT(name) DO NOTHING",
         "average-integration-test");
     Long customerId = jdbcTemplate.queryForObject(
-        "SELECT id FROM customers WHERE name = ?", Long.class, "average-integration-test");
+        "SELECT id FROM orders.customers WHERE name = ?", Long.class, "average-integration-test");
     jdbcTemplate.update(
-        "INSERT INTO orders (customer_id, amount, status, created_at, status_order) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO orders.orders (customer_id, amount, status, created_at, status_order) VALUES (?, ?, ?, ?, ?)",
         customerId, new BigDecimal(amount), "CREATED", Timestamp.from(createdAt), Timestamp.from(createdAt));
   }
 }

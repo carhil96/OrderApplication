@@ -16,6 +16,34 @@ type Order {
   status: String
   createdAt: String
   statusOrder: String
+  lines: [OrderLine!]!
+}
+
+type OrderLine {
+  productId: ID!
+  quantity: Int!
+  productName: String!
+  unitPrice: Float!
+}
+
+input OrderLineInput {
+  productId: ID!
+  quantity: Int!
+}
+
+type Product {
+  id: ID!
+  code: String!
+  name: String!
+  description: String!
+  price: Float!
+}
+
+input ProductInput {
+  code: String!
+  name: String!
+  description: String!
+  price: Float!
 }
 
 type Query {
@@ -23,12 +51,18 @@ type Query {
   customerById(id: ID!): Customer
   orders: [Order]
   orderById(id: ID!): Order
+  products: [Product!]!
+  productById(id: ID!): Product
 }
 
 type Mutation {
   createCustomer(name: String!): Customer!
   updateCustomerName(id: ID!, name: String!): Customer!
   deleteCustomer(id: ID!): Boolean!
-  createOrder(customer: String!, amount: Float!): Order!
+  createOrder(customer: String!, lines: [OrderLineInput!]!): Order!
+  deleteOrder(id: ID!): Boolean!
   updateOrderStatus(id: ID!, status: OrderStatus!): Order!
+  createProduct(input: ProductInput!): Product!
+  updateProduct(id: ID!, input: ProductInput!): Product!
+  deleteProduct(id: ID!): Boolean!
 }

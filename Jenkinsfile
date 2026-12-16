@@ -10,7 +10,7 @@ pipeline {
     SPRING_DATASOURCE_USERNAME = 'app'
     SPRING_DATASOURCE_PASSWORD = 'ci_test_password_only'
     SPRING_CLICKHOUSE_URL='jdbc:clickhouse://localhost:8123/default'
-
+    SPRING_KAFKA_BOOTSTRAP_SERVERS='localhost:29092'
   }
 
   stages {

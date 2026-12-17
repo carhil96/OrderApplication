@@ -149,7 +149,19 @@ pipeline {
             --services "$ECS_SERVICE_NAME" \
             --region "$AWS_REGION"
 
-          echo "Deployment stable: $TASK_DEFINITION_ARN ($IMAGE_URI)"
+          ACTIVE_TASK_DEFINITION_ARN=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE_NAME" \
+            --region "$AWS_REGION" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          if [ "$ACTIVE_TASK_DEFINITION_ARN" != "$TASK_DEFINITION_ARN" ]; then
+            echo "ECS stabilized on $ACTIVE_TASK_DEFINITION_ARN instead of $TASK_DEFINITION_ARN; deployment was rolled back or superseded." >&2
+            exit 1
+          fi
+
+          echo "Deployment completed: $TASK_DEFINITION_ARN ($IMAGE_URI)"
         '''
       }
     }

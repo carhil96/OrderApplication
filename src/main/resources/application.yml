@@ -96,8 +96,8 @@ clickhouse:
 
 logging:
   logstash:
-    host: ${SPRING_LOGSTASH_HOST}
-    port: ${SPRING_LOGSTASH_PORT}
+    host: ${SPRING_LOGSTASH_HOST:localhost}
+    port: ${SPRING_LOGSTASH_PORT:5002}
   level:
     root: INFO
     com.example.app: DEBUG

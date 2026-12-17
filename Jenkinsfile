@@ -22,7 +22,7 @@ pipeline {
     ECS_CONTAINER_NAME = 'order-application'
 
     JAVA_HOME = '/usr/lib/jvm/java-21-amazon-corretto.x86_64'
-    PATH+JDK21 = '/usr/lib/jvm/java-21-amazon-corretto.x86_64/bin'
+    PATH_JDK21 = '/usr/lib/jvm/java-21-amazon-corretto.x86_64/bin'
   }
 
   parameters {

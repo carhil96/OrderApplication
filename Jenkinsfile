@@ -20,6 +20,9 @@ pipeline {
     ECS_CLUSTER = 'orderapplication-lab'
     ECS_TASK_FAMILY = 'orderapplication-api'
     ECS_CONTAINER_NAME = 'order-application'
+
+    JAVA_HOME = '/usr/lib/jvm/java-21-amazon-corretto.x86_64'
+    PATH+JDK21 = '/usr/lib/jvm/java-21-amazon-corretto.x86_64/bin'
   }
 
   parameters {

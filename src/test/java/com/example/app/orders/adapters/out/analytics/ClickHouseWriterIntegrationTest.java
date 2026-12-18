@@ -3,7 +3,6 @@ package com.example.app.orders.adapters.out.analytics;
 import com.example.app.orders.adapters.out.events.OrderEvent;
 import com.example.app.orders.adapters.out.events.OrderDeletedSnapshot;
 import com.example.app.orders.adapters.out.events.OrderSnapshot;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +24,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @Testcontainers
-@Disabled("Integration test temporarily disabled to validate the Jenkins deployment")
 class ClickHouseWriterIntegrationTest {
     private static final String TABLE = "default.orders_deduplication_it_"
             + UUID.randomUUID().toString().replace("-", "");

@@ -8,7 +8,6 @@ import com.example.app.products.application.port.in.ProductCommand;
 import com.example.app.products.application.port.in.ProductUseCases;
 import com.example.app.products.domain.ProductException;
 import com.example.app.support.PostgresIntegrationSupport;
-import org.junit.jupiter.api.Disabled;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -22,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.*;
     "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://issuer.example.test",
     "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://issuer.example.test/jwks"
 })
-@Disabled("Integration test temporarily disabled to validate the Jenkins deployment")
 class OrderProductIntegrationTest extends PostgresIntegrationSupport {
   @Autowired private OrderUseCases orders;
   @Autowired private CustomerUseCases customers;

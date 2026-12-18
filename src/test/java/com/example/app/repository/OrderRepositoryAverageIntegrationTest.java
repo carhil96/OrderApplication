@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.junit.jupiter.api.Disabled;
 import org.springframework.transaction.annotation.Transactional;
 import com.example.app.orders.adapters.out.persistence.JpaOrderRepository;
 import com.example.app.support.PostgresIntegrationSupport;
@@ -22,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
     "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://issuer.example.test/jwks"
 })
 @Transactional
-@Disabled("Integration test temporarily disabled to validate the Jenkins deployment")
 class OrderRepositoryAverageIntegrationTest extends PostgresIntegrationSupport {
 
   @Autowired
